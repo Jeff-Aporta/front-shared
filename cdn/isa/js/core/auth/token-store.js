@@ -40,8 +40,35 @@ export function createTokenStore(sessionKey) {
   return { read, save, clear };
 }
 
+/** Decodifica el payload de un JWT sin validar firma (solo para inspeccionar claims). */
+export function decodeJwtPayload(token) {
+  if (typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+  try {
+    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((parts[1].length + 3) % 4);
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ISS portal-login emite JWTs con la firma `iapp` (claim numérico).
+ * `system-login` (legacy, ya eliminado) emitía JWTs sin esos claims — esos tokens
+ * son basura y el ISS los rechaza con 401. Sin este filtro, la SPA muestra
+ * "logueado" con un token muerto (causa: "Rol: Usuario" + "Sin mensajes").
+ */
+export function isIssPortalJwt(token) {
+  const p = decodeJwtPayload(token);
+  if (!p) return false;
+  return p.iapp != null || p.iterceropropietario != null || (typeof p.ientity === "string" && p.ientity.length > 0);
+}
+
 export function isTokenValid(record) {
   if (!record?.token) return false;
   if (record.expiresAt && new Date(record.expiresAt).getTime() < Date.now()) return false;
+  // legacy LAB/system-login JWT (sin claims de portal-login ISS) → inválido para este app.
+  if (!isIssPortalJwt(record.token)) return false;
   return true;
 }
